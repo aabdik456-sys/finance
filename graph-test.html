@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Step 0 – Excel on OneDrive feasibility test</title>
+<title>Step 0 v2 – Excel on OneDrive feasibility test</title>
 <style>
   :root{--bg:#0b1220;--card:#121b2e;--line:#1f2d4a;--text:#e8eefc;--mute:#8aa0c8;--ok:#2ecc8f;--bad:#ff6b6b;--warn:#ffc857;--accent:#4c8dff}
   *{box-sizing:border-box}
@@ -30,8 +30,8 @@
 </head>
 <body>
 <main>
-  <h1>Step 0 · Excel on OneDrive feasibility test</h1>
-  <p class="sub">Checks that this page can sign in with your personal Microsoft account, read your tracker, and write safely. It never changes your existing sheets: the only write is a temporary sheet that is created and then deleted.</p>
+  <h1>Step 0 v2 · Excel on OneDrive feasibility test</h1>
+  <p class="sub">Checks that this page can sign in with your personal Microsoft account, read your tracker, and write safely. It never changes your existing sheets: the only writes are to a temporary sheet, and (only if you tick the box) to a temporary COPY of your workbook. Both are deleted afterwards.</p>
 
   <div class="card">
     <label for="cid">Application (client) ID from your app registration</label>
@@ -39,6 +39,10 @@
     <label for="path">Workbook path in OneDrive (from the top folder)</label>
     <input id="path" value="Finance_Tracker_AA.xlsx" autocomplete="off">
     <label>Redirect address to register (SPA): <code id="redir"></code></label>
+    <label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;color:var(--text)">
+      <input type="checkbox" id="copytest" style="width:auto;margin-top:4px">
+      <span>Also test writing into a <b>temporary copy</b> of the workbook (uploads <code>ZZ_Finance_Tracker_TESTCOPY.xlsx</code> to your OneDrive top folder, adds one test row to the Halifax table, checks the calculated columns, then deletes the copy).</span>
+    </label>
     <div class="row">
       <button id="run">Sign in and run tests</button>
       <button id="signout" class="ghost" disabled>Sign out</button>
@@ -72,9 +76,10 @@
     ['find', 'Locate the workbook in OneDrive'],
     ['structure', 'List sheets, tables and named settings'],
     ['read', 'Read raw ledger data and calculated columns'],
-    ['bulk', 'Read a whole ledger quickly (used range)'],
+    ['bulk', 'Read real ledger data fast (session + raw columns only)'],
     ['write', 'Write, recalculate, read back and delete on a scratch sheet'],
-    ['formulas', 'Confirm your existing formulas were left untouched']
+    ['formulas', 'Confirm your existing formulas were left untouched'],
+    ['copywrite', 'Write a row into a temporary COPY of the workbook (optional)']
   ];
   function render() {
     $('steps').innerHTML = TESTS.map(function (t) {
@@ -85,7 +90,7 @@
     var d = $('d_' + id), s = $('s_' + id);
     d.className = 'dot ' + state; d.textContent = state === 'ok' ? '✓' : state === 'bad' ? '✕' : state === 'run' ? '…' : '·';
     s.textContent = msg || '';
-    if (state === 'ok' || state === 'bad') report.push((state === 'ok' ? 'PASS  ' : 'FAIL  ') + id + ' – ' + (msg || '').split('\n')[0]);
+    if (state === 'ok' || state === 'bad') report.push((state === 'ok' ? 'PASS  ' : 'FAIL  ') + id + ' – ' + (msg || '').split('\n').join(' | '));
   }
   function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
 
@@ -162,25 +167,33 @@
       if (!r1.values || r1.values.length < 2) throw new Error('Halifax range came back empty.');
       mark('read', calcOk && fOk ? 'ok' : 'bad', 'Halifax header + rows read. Calculated columns return values: ' + calcOk + '. Formula text readable: ' + fOk + '. Named setting setMonzoAllow readable: ' + (nr.values && nr.values.length ? 'yes' : 'no'));
 
-      /* 5 bulk read */
-      mark('bulk', 'run', 'Timing a full ledger read…');
-      var t0 = performance.now(), tot = 0, lines = [];
-      var sheets = ['Checking', 'Monzo', 'Halifax', 'Unexpected Costs'];
-      for (var i = 0; i < sheets.length; i++) {
-        var t1 = performance.now();
-        var u = await g('GET', base + "/worksheets('" + sheets[i] + "')/usedRange(valuesOnly=true)?$select=address,rowCount,columnCount");
-        var cells = u.rowCount * u.columnCount; tot += cells;
-        var rows = u.rowCount, chunk = 250, got = 0, c0 = u.address.split('!')[1].split(':')[0], c1 = u.address.split('!')[1].split(':')[1];
-        var colL = function (a) { return a.replace(/[0-9]/g, ''); };
-        for (var r = 1; r <= Math.min(rows, 600); r += chunk) {
-          var a = colL(c0) + (parseInt(c0.replace(/\D/g, ''), 10) + r - 1) + ':' + colL(c1) + (parseInt(c0.replace(/\D/g, ''), 10) + Math.min(r + chunk - 1, rows) - 1);
-          var d = await g('GET', base + "/worksheets('" + sheets[i] + "')/range(address='" + a + "')?$select=values");
-          got += d.values.length;
+      /* 5 bulk read: workbook session + find last real row + raw columns only */
+      mark('bulk', 'run', 'Timing ledger reads with a workbook session…');
+      var lines = [], sid0 = null, totalMs = 0, totalRows = 0;
+      try { var s0 = await g('POST', base + '/createSession', { persistChanges: false }); sid0 = s0.id; lines.push('Read-only session opened'); }
+      catch (e) { lines.push('Session unavailable (' + e.message + ') – reading without one'); }
+      var SPECS = [
+        { sheet: 'Checking', dateCol: 'A', first: 7, last: 806, rawEnd: 'K' },
+        { sheet: 'Monzo', dateCol: 'B', first: 7, last: 2006, rawEnd: 'U' },
+        { sheet: 'Halifax', dateCol: 'A', first: 7, last: 406, rawEnd: 'K' },
+        { sheet: 'Unexpected Costs', dateCol: 'A', first: 7, last: 206, rawEnd: 'H' }
+      ];
+      for (var si = 0; si < SPECS.length; si++) {
+        var sp = SPECS[si], ts = performance.now();
+        var dr = await g('GET', base + "/worksheets('" + sp.sheet + "')/range(address='" + sp.dateCol + sp.first + ':' + sp.dateCol + sp.last + "')?$select=values", undefined, sid0);
+        var lastIdx = -1;
+        dr.values.forEach(function (row, ix) { if (row[0] !== '' && row[0] !== null) lastIdx = ix; });
+        var n = lastIdx + 1, dataRows = 0;
+        if (n > 0) {
+          var raw = await g('GET', base + "/worksheets('" + sp.sheet + "')/range(address='A" + (sp.first - 1) + ':' + sp.rawEnd + (sp.first + n - 1) + "')?$select=values", undefined, sid0);
+          dataRows = raw.values.length - 1;
         }
-        lines.push(sheets[i] + ': used ' + u.rowCount + ' rows × ' + u.columnCount + ' cols, read ' + got + ' rows in ' + Math.round(performance.now() - t1) + ' ms');
+        var ms = Math.round(performance.now() - ts); totalMs += ms; totalRows += dataRows;
+        lines.push(sp.sheet + ': last data row found at index ' + n + ', read ' + dataRows + ' rows (raw columns A–' + sp.rawEnd + ') in ' + ms + ' ms');
       }
-      results.bulkMs = Math.round(performance.now() - t0);
-      mark('bulk', results.bulkMs < 30000 ? 'ok' : 'bad', lines.join('\n') + '\nTotal ' + results.bulkMs + ' ms');
+      if (sid0) { try { await g('POST', base + '/closeSession', {}, sid0); } catch (e) {} }
+      results.bulkMs = totalMs;
+      mark('bulk', totalMs < 20000 ? 'ok' : 'bad', lines.join('\n') + '\nTotal ' + totalMs + ' ms for ' + totalRows + ' data rows');
 
       /* 6 write test on scratch sheet */
       mark('write', 'run', 'Creating scratch sheet…');
@@ -214,6 +227,48 @@
       var f2 = await g('GET', base + "/worksheets('Halifax')/range(address='L7:Q7')?$select=formulas");
       var same = JSON.stringify(f2.formulas) === JSON.stringify(r2.formulas);
       mark('formulas', same && !stillThere ? 'ok' : 'bad', 'Halifax formulas unchanged: ' + same + '. Scratch sheet removed: ' + !stillThere + '. Sheet count now ' + ws2.value.length + ' (was ' + results.sheets + ').');
+
+      /* 8 optional: write into a temporary COPY */
+      if (!$('copytest').checked) { mark('copywrite', 'ok', 'Skipped (box not ticked).'); }
+      else {
+        mark('copywrite', 'run', 'Copying workbook to a temporary file…');
+        var copyId = null, clog = [], cerr = null;
+        try {
+          var dl = await fetch(GRAPH + '/me/drive/items/' + item.id + '/content', { headers: { Authorization: 'Bearer ' + (await token()) } });
+          if (!dl.ok) throw new Error('Download failed: HTTP ' + dl.status);
+          var blob = await dl.blob(); clog.push('Downloaded ' + Math.round(blob.size / 1024) + ' KB');
+          if (blob.size > 3900000) throw new Error('Workbook is over 4 MB: simple upload not possible. Tell me and I will use a resumable upload.');
+          var up = await fetch(GRAPH + '/me/drive/root:/ZZ_Finance_Tracker_TESTCOPY.xlsx:/content?@microsoft.graph.conflictBehavior=replace', { method: 'PUT', headers: { Authorization: 'Bearer ' + (await token()), 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }, body: blob });
+          if (!up.ok) throw new Error('Upload failed: HTTP ' + up.status);
+          copyId = (await up.json()).id; clog.push('Temporary copy created');
+          var cb = '/me/drive/items/' + copyId + '/workbook';
+          var cs = await g('POST', cb + '/createSession', { persistChanges: true }); var csid = cs.id;
+          try {
+            var hd = await g('GET', cb + "/worksheets('Halifax')/range(address='A7:A406')?$select=values", undefined, csid);
+            var lastH = -1; hd.values.forEach(function (row, ix) { if (row[0] !== '' && row[0] !== null) lastH = ix; });
+            var nextRow = 7 + lastH + 1;
+            if (nextRow > 406) throw new Error('Halifax table is full (no empty pre-built row).');
+            var serial = Math.round((Date.UTC(2026, 11, 13) - Date.UTC(1899, 11, 30)) / 86400000);
+            var tw = performance.now();
+            await g('PATCH', cb + "/worksheets('Halifax')/range(address='A" + nextRow + ':H' + nextRow + "')", { values: [[serial, 'TFR', '', '', 'ZZ TEST ROW', '', 1.23, 99999.99]] }, csid);
+            var rb = await g('GET', cb + "/worksheets('Halifax')/range(address='L" + nextRow + ':Q' + nextRow + "')?$select=values", undefined, csid);
+            var vals = rb.values[0], cleanDate = vals[4], signed = vals[5];
+            clog.push('Wrote raw cells A–H on row ' + nextRow + ' in ' + Math.round(performance.now() - tw) + ' ms (including recalculation and read-back)');
+            clog.push('Calculated columns reacted: Clean date=' + (typeof cleanDate === 'number' ? 'a date number' : JSON.stringify(cleanDate)) + ', Signed amount=' + signed);
+            var good = typeof cleanDate === 'number' && Math.abs(Number(signed) - 1.23) < 1e-9;
+            if (!good) throw new Error(clog.join('; ') + ' – calculated columns did NOT update as expected');
+            var ft = await g('GET', cb + "/tables/tblHalifax/range?$select=address", undefined, csid);
+            clog.push('Table range still intact: ' + ft.address.split('!')[1]);
+          } finally { try { await g('POST', cb + '/closeSession', {}, csid); } catch (e) {} }
+        } catch (e) { cerr = e; }
+        finally {
+          if (copyId) {
+            try { await g('DELETE', '/me/drive/items/' + copyId); clog.push('Temporary copy deleted (it may sit in your OneDrive recycle bin)'); }
+            catch (e) { clog.push('COULD NOT DELETE temporary copy ZZ_Finance_Tracker_TESTCOPY.xlsx – please delete it by hand'); }
+          }
+        }
+        if (cerr) mark('copywrite', 'bad', clog.join('\n') + '\nError: ' + cerr.message); else mark('copywrite', 'ok', clog.join('\n'));
+      }
     } catch (e) {
       var failing = TESTS.map(function (t) { return t[0]; }).filter(function (id) { return $('d_' + id).className.indexOf('run') >= 0; })[0];
       if (failing) mark(failing, 'bad', e.message || String(e));
