@@ -46,6 +46,7 @@
         sp ? sp + 14 : 0, sp, sp ? 9.5 : 0, past ? inc : 'PENDING', sstat, past ? sv : (k === 0 ? 1500 : null), past ? inc : 'PENDING']);
     }
     var cs = serial(curStart);
+    var histRows = rows.filter(function (r) { return r[3] === 'CLOSED'; }).map(function (r, i) { var open = 3200 + saved.slice(0, i).reduce(function (a, b) { return a + b; }, 0); return [r[0], r[1], 'CLOSED', open, open + saved[i], saved[i], 3000 + i * 300 - 1500, 3000 + i * 300 - 1200, 300]; });
     function d(off) { return serial(new Date(curStart.getTime() + off * DAY)); }
     var LH = ['Date', 'Review', 'Final type', 'Final category', 'Description used', 'Clean date', 'Signed amount', 'Paid in', 'Paid out', 'Payday period', 'Unexpected', 'Transfer match', 'Duplicate check', 'Personal spend', 'Fixed cost'];
     var elapsed = Math.max(1, Math.round((utc(ty, tm, td) - curStart) / DAY) + 1);
@@ -66,9 +67,11 @@
       ledgers: { Checking: { headers: LH, rows: ck }, Monzo: { headers: LH, rows: mz }, Halifax: { headers: LH, rows: hl } },
       unexpected: { headers: ['Date', 'Description', 'Amount', 'Account', 'Category or reason', 'Matching status'], rows: [] },
       goals: { headers: ['Goal', 'Target', 'Current balance'], rows: [['Savings', 10000, 0], ['Car Fund', 10000, 0], ['Investments', 20000, 0]] },
-      invest: { headers: ['Account', 'Type', 'Halal', 'Contributed to date', 'Current value'], rows: [['Gatehouse savings account', 'Other', 'Yes', 4000, 4112.4]] },
+      invest: { headers: ['Account', 'Type', 'Halal', 'Contributed to date', 'Current value', 'Last updated'], rows: [['Gatehouse savings account', 'Other', 'Yes', 4000, 4112.4, cs]] },
       bills: { headers: ['Bill', 'Paid from', 'Planned amount', 'Active'], rows: [['Rent', 'Checking', 200, 'Yes'], ['Gym', 'Checking', 40, 'Yes']] },
-      balances: [['Checking', 'Bills account', 445.52, cs, ''], ['Monzo', 'Spending account', 301.2, cs, ''], ['Halifax', 'Savings account', halOpen + 1500, cs, '']],
+      balances: [['Checking', 'Bills account', 445.52, cs, ''], ['Monzo', 'Spending account', 301.2, cs, ''], ['Halifax', 'Savings account', halOpen + 1500, cs, ''], ['Savings Challenge pot (Monzo)', 'Monzo pot', 412.30, cs, 'Typed'], ['Round Up pot (Monzo)', 'Monzo pot', 96.15, cs, 'Typed'], ['Car Fund', 'Goal account', 0, '', ''], ['Investments', 'Goal account', 0, '', '']],
+      monthly: { headers: ['Goal', 'Monthly target'], rows: [['Savings', 1500], ['Car Fund', 300], ['Investments', '']] },
+      goalHistory: { headers: ['Period', 'Period start', 'State', 'Savings opening', 'Savings closing', 'Savings contribution', 'Car Fund opening', 'Car Fund closing', 'Car Fund contribution'], rows: histRows },
       settings: { monzoAllow: 435, monzoAmber: 500, savGreen: 1500, savAmber: 1300, tol: 0.01 },
       meta: { file: 'Demo data', demo: true, capacity: { Checking: { used: 3, cap: 800 }, Monzo: { used: mz.length, cap: 2000 }, Halifax: { used: 1, cap: 400 } } }
     };

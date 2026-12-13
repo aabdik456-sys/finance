@@ -20,6 +20,8 @@
     invest:   { sheet: 'Goals', range: 'B21:I29' },
     bills:    { sheet: 'Budget', range: 'B86:I101' },
     balances: { sheet: 'Budget', range: 'B41:F48' },
+    monthly:  { sheet: 'Goals', range: 'B15:C18' },
+    goalHistory: { sheet: 'Goals', range: 'B36:Q96' },
     names: { monzoAllow: 'setMonzoAllow', monzoAmber: 'setMonzoAmber', savGreen: 'setSavGreen', savAmber: 'setSavAmber', tol: 'setTol' }
   };
 
@@ -80,18 +82,20 @@
         function () { return read(a1(L.goals.sheet, L.goals.range)); },
         function () { return read(a1(L.invest.sheet, L.invest.range)); },
         function () { return read(a1(L.bills.sheet, L.bills.range)); },
-        function () { return read(a1(L.balances.sheet, L.balances.range)); }
+        function () { return read(a1(L.balances.sheet, L.balances.range)); },
+        function () { return read(a1(L.monthly.sheet, L.monthly.range)); },
+        function () { return read(a1(L.goalHistory.sheet, L.goalHistory.range)); }
       ].concat(namesList.map(function (k) {
         return function () { return read('/names/' + L.names[k] + '/range?$select=values').then(function (r) { return r.values[0][0]; }, function () { return null; }); };
       })), 4);
 
       var settings = {};
-      namesList.forEach(function (k, i) { var v = res[9 + i]; if (typeof v === 'number') settings[k] = v; });
+      namesList.forEach(function (k, i) { var v = res[11 + i]; if (typeof v === 'number') settings[k] = v; });
       var raw = {
         periods: asTable(res[0].values),
         ledgers: { Checking: res[1].table, Monzo: res[2].table, Halifax: res[3].table },
         unexpected: res[4].table, goals: asTable(res[5].values), invest: asTable(res[6].values), bills: asTable(res[7].values),
-        balances: res[8].values, settings: settings,
+        balances: res[8].values, monthly: asTable(res[9].values), goalHistory: asTable(res[10].values), settings: settings,
         meta: { file: file.name, modified: file.lastModifiedDateTime, ms: Math.round(performance.now() - t0), session: !!sid,
           capacity: { Checking: { used: res[1].used, cap: res[1].capacity }, Monzo: { used: res[2].used, cap: res[2].capacity }, Halifax: { used: res[3].used, cap: res[3].capacity } } }
       };

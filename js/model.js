@@ -80,7 +80,7 @@
     });
 
     var balances = {};
-    (raw.balances || []).forEach(function (b) { if (b[0]) balances[String(b[0])] = { balance: num(b[2]), asAt: toDate(b[3]), source: String(b[4] || '') }; });
+    (raw.balances || []).forEach(function (b) { if (b[0]) balances[String(b[0])] = { balance: num(b[2]), asAt: toDate(b[3]), source: String(b[4] || ''), type: String(b[1] || '') }; });
 
     return { periods: periods, currentIndex: cur, ledger: ledger, balances: balances, settings: st, cfg: cfg, today: todayUTC, raw: raw };
   }
@@ -174,6 +174,12 @@
     /* goals & Halifax cap */
     var goals = goalsView(model);
     var cap = capView(model);
+    var holdings = holdingsView(model, goals);
+    var unexpected = objs(model.raw.unexpected).filter(function (r) { return r['Description'] || r['Amount']; }).map(function (r) {
+      var st0 = String(r['Matching status'] || r['Auto status'] || '');
+      return { date: toDate(r['Date']), desc: String(r['Description'] || ''), amount: num(r['Amount']), account: String(r['Account'] || ''), reason: String(r['Category or reason'] || ''),
+        status: /matched/i.test(st0) && !/un|needs/i.test(st0) ? 'Matched' : (/needs/i.test(st0) ? 'Needs review' : 'Unmatched'), bank: String(r['Bank description'] || '') };
+    });
 
     /* alerts */
     var alerts = [];
@@ -196,7 +202,7 @@
 
     return { index: idx, period: P, pace: pace, monzo: monzo, income: income, accounts: accounts, savings: savings,
       categories: top, categoryTotal: catTotal, largest: largest, burn: burn, trend: trend, txns: txns, goals: goals, cap: cap,
-      alerts: alerts, bills: objs(model.raw.bills) };
+      alerts: alerts, bills: objs(model.raw.bills), holdings: holdings, unexpected: unexpected };
   }
 
   /* ---------- goals ---------- */
@@ -208,6 +214,15 @@
     var halifaxNow = (model.balances.Halifax || {}).balance;
     var gateNow = gate.reduce(function (s, r) { return s + n0(r['Current value']); }, 0);
     var gateIn = gate.reduce(function (s, r) { return s + n0(r['Contributed to date']); }, 0);
+    var monthly = {}; objs(model.raw.monthly).forEach(function (r) { var k = String(r['Goal'] || '').trim(); if (k) monthly[k.toLowerCase()] = num(r['Monthly target']); });
+    var gateAsAt = null; gate.forEach(function (r) { var d = toDate(r['Last updated']); if (d && (!gateAsAt || d > gateAsAt)) gateAsAt = d; });
+    var hist = objs(model.raw.goalHistory).filter(function (r) { return r['Period']; });
+    function histFor(prefix) {
+      return hist.map(function (r) {
+        var cl = num(r[prefix + ' closing']), co = num(r[prefix + ' contribution']);
+        return { label: String(r['Period']), start: toDate(r['Period start']), state: String(r['State'] || ''), opening: num(r[prefix + ' opening']), closing: cl, contribution: co };
+      }).filter(function (h) { return h.closing !== null || (h.contribution !== null && h.contribution !== 0); });
+    }
     var items = rows.map(function (r) {
       var name = String(r['Goal']), target = n0(r['Target']), cur, src, manual = false, color;
       if (/^savings$/i.test(name)) { cur = halifaxNow == null ? 0 : halifaxNow; src = 'Halifax balance'; color = 'halifax'; }
@@ -215,21 +230,45 @@
       else if (/invest/i.test(name)) { cur = others.reduce(function (s, x) { return s + n0(x['Current value']); }, 0); src = 'Typed in (investment accounts)'; manual = true; color = 'invest'; }
       else { cur = n0(r['Current balance']); src = 'Typed in'; manual = true; color = 'other'; }
       var cappedCur = Math.min(cur, target || cur);
-      return { name: name, target: target, current: r2(cur), remaining: r2(Math.max(0, target - cur)), over: r2(Math.max(0, cur - target)),
+      var mk = monthly[name.toLowerCase()], pre = /^savings$/i.test(name) ? 'Savings' : /car/i.test(name) ? 'Car Fund' : /invest/i.test(name) ? 'Investments' : null;
+      return { name: name, target: target, monthly: mk === undefined ? null : mk, history: pre ? histFor(pre) : [], current: r2(cur), remaining: r2(Math.max(0, target - cur)), over: r2(Math.max(0, cur - target)),
         pct: target ? Math.min(1, cur / target) : 0, source: src, manual: manual, color: color, counted: cappedCur };
     });
     var T = items.reduce(function (s, g) { return s + g.target; }, 0), C = items.reduce(function (s, g) { return s + g.counted; }, 0);
     var combined = { target: T, current: r2(C), remaining: r2(Math.max(0, T - C)), pct: T ? C / T : 0 };
     var car = items.filter(function (g) { return /car/i.test(g.name); })[0];
     var gatehouse = { balance: r2(gateNow), contributed: r2(gateIn), growth: r2(gateNow - gateIn), rate: cfg.gatehouseRate, monthly: cfg.gatehouseMonthly,
-      goalTarget: car ? car.target : 0, projection: [], monthsToGoal: null };
+      goalTarget: car ? car.target : 0, projection: [], monthsToGoal: null, asAt: gateAsAt, accounts: gate.map(function (r) { return { name: String(r['Account']), contributed: n0(r['Contributed to date']), value: n0(r['Current value']), asAt: toDate(r['Last updated']) }; }) };
     var b = gateNow, mr = Math.pow(1 + cfg.gatehouseRate, 1 / 12) - 1;
     for (var m = 0; m <= 36; m++) {
       gatehouse.projection.push(r2(b));
       if (gatehouse.monthsToGoal === null && gatehouse.goalTarget && b >= gatehouse.goalTarget) gatehouse.monthsToGoal = m;
       b = b * (1 + mr) + cfg.gatehouseMonthly;
     }
-    return { items: items, combined: combined, gatehouse: gatehouse };
+    var investAccounts = others.map(function (r) { return { name: String(r['Account']), type: String(r['Type'] || ''), contributed: n0(r['Contributed to date']), value: n0(r['Current value']) }; });
+    return { items: items, combined: combined, gatehouse: gatehouse, investAccounts: investAccounts };
+  }
+
+  /* ---------- every account in one list (the sheet's All accounts table, plus Gatehouse) ---------- */
+  function holdingsView(model, goals) {
+    var B = model.balances, list = [];
+    [['Checking', 'Bills account', 'var(--acc-checking)'], ['Monzo', 'Spending account', 'var(--acc-monzo)'], ['Halifax', 'Savings account', 'var(--acc-halifax)']].forEach(function (a) {
+      var b = B[a[0]]; if (!b) return;
+      list.push({ key: a[0], name: a[0], role: a[1], balance: b.balance == null ? 0 : b.balance, asAt: b.asAt, source: b.source, color: a[2], kind: 'main', unconfirmed: /calculated/i.test(b.source) });
+    });
+    var g = goals.gatehouse;
+    list.push({ key: 'Gatehouse', name: 'Gatehouse', role: 'Savings account', balance: g.balance, asAt: g.asAt, source: 'Goals sheet', color: 'var(--acc-gatehouse)', kind: 'gate', unconfirmed: false });
+    var potColors = ['var(--acc-other)', 'var(--acc-invest)', 'var(--cat-other)'], pi = 0;
+    Object.keys(B).forEach(function (k) {
+      var b = B[k]; if (['Checking', 'Monzo', 'Halifax'].indexOf(k) >= 0) return;
+      if (/goal account/i.test(b.type) || b.balance === null) return;
+      var pot = /pot/i.test(b.type);
+      if (!pot && !b.balance) return;
+      list.push({ key: k, name: k.replace(/\s*pot\s*\(Monzo\)\s*$/i, '').replace(/\s*\(Monzo\)\s*$/i, ''), role: pot ? 'Monzo pot' : (b.type || 'Other'), balance: b.balance, asAt: b.asAt, source: b.source, color: potColors[Math.min(pi++, 2)], kind: pot ? 'pot' : 'other', unconfirmed: false });
+    });
+    var total = r2(list.reduce(function (s, h) { return s + h.balance; }, 0));
+    list.forEach(function (h) { h.share = total ? h.balance / total : 0; });
+    return { items: list, total: total };
   }
 
   /* ---------- Halifax cap: flagged after two consecutive reconciled period closes above the cap ---------- */

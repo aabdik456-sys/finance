@@ -22,18 +22,23 @@
 <header class="bar" id="bar" hidden>
   <div class="bar-in">
     <div class="brand">Payday<small id="fileName"></small></div>
-    <div class="nav">
-      <button class="ib" id="prev" aria-label="Previous period" title="Previous period">‹</button>
-      <label class="sr" for="period">Payday period</label>
-      <select id="period"></select>
-      <button class="ib" id="next" aria-label="Next period" title="Next period">›</button>
-    </div>
     <button class="ib" id="refresh" aria-label="Refresh from OneDrive" title="Refresh from OneDrive">↻</button>
+    <button class="ib" id="lockNow" aria-label="Lock now" title="Lock now" hidden>🔒</button>
     <button class="ib" id="gear" aria-label="Settings" title="Settings">⚙</button>
   </div>
+  <div class="strip" id="strip" aria-label="Balances"></div>
 </header>
 
-<main id="app"></main>
+<div class="shell" id="shell">
+  <nav class="tabs" id="tabs" aria-label="Sections" hidden>
+    <a href="#overview" data-tab="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg><span>Overview</span></a>
+    <a href="#accounts" data-tab="accounts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5.5 10v8M10 10v8M14 10v8M18.5 10v8M3.5 20h17"/></svg><span>Accounts</span></a>
+    <a href="#goals" data-tab="goals"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg><span>Goals</span></a>
+    <a href="#budget" data-tab="budget"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8.5h8.5"/><path d="M19.8 15.5A8.5 8.5 0 1 1 8.5 4.2"/></svg><span>Budget</span></a>
+    <a href="#transactions" data-tab="transactions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4.2" cy="6.5" r=".9"/><circle cx="4.2" cy="12" r=".9"/><circle cx="4.2" cy="17.5" r=".9"/></svg><span>Transactions</span></a>
+  </nav>
+  <main id="app"></main>
+</div>
 
 <div id="tip" role="tooltip"></div>
 
@@ -54,6 +59,15 @@
     <input id="sRate" type="number" min="0" step="0.05">
     <label for="sMonthly">Planned monthly transfer to Gatehouse (£)</label>
     <input id="sMonthly" type="number" min="0" step="10">
+    <h3 class="sec">Lock this device</h3>
+    <p class="hint" id="lockState"></p>
+    <div class="row left">
+      <button class="btn" type="button" id="lkOn">Turn on biometric lock</button>
+      <button class="btn" type="button" id="lkOff">Turn off lock</button>
+    </div>
+    <label for="lkPinNew">Backup PIN, 4 to 8 digits (optional)</label>
+    <div class="row left"><input id="lkPinNew" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" style="max-width:150px"><button class="btn" type="button" id="lkPinBtn">Save PIN</button></div>
+    <p class="hint">The lock hides the screen after a few minutes away. It sits on top of your Microsoft sign-in and does not replace it.</p>
     <div class="row">
       <button class="btn" value="cancel" type="button" id="sCancel">Cancel</button>
       <button class="btn primary" value="save" type="submit">Save</button>
@@ -67,6 +81,7 @@
 <script src="js/config.js"></script>
 <script src="js/model.js"></script>
 <script src="js/charts.js"></script>
+<script src="js/lock.js"></script>
 <script src="js/demo.js"></script>
 <script src="js/auth.js"></script>
 <script src="js/workbook.js"></script>
