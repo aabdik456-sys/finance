@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Payday</title>
+<meta name="description" content="Your personal finance dashboard, read from your own Excel workbook on OneDrive.">
+<meta name="theme-color" content="#12152b">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Payday">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,600;12..96,700&family=Hanken+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<header class="bar" id="bar" hidden>
+  <div class="bar-in">
+    <div class="brand">Payday<small id="fileName"></small></div>
+    <button class="ib" id="refresh" aria-label="Refresh from OneDrive" title="Refresh from OneDrive">↻</button>
+    <button class="ib" id="lockNow" aria-label="Lock now" title="Lock now" hidden>🔒</button>
+    <button class="ib" id="gear" aria-label="Settings" title="Settings">⚙</button>
+  </div>
+  <div class="strip" id="strip" aria-label="Balances"></div>
+</header>
+
+<div class="shell" id="shell">
+  <nav class="tabs" id="tabs" aria-label="Sections" hidden>
+    <a href="#overview" data-tab="overview"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.8"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.8"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.8"/></svg><span>Overview</span></a>
+    <a href="#accounts" data-tab="accounts"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 9.5 12 4l8.5 5.5"/><path d="M5.5 10v8M10 10v8M14 10v8M18.5 10v8M3.5 20h17"/></svg><span>Accounts</span></a>
+    <a href="#goals" data-tab="goals"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="4.5"/><circle cx="12" cy="12" r=".8"/></svg><span>Goals</span></a>
+    <a href="#budget" data-tab="budget"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.5v8.5h8.5"/><path d="M19.8 15.5A8.5 8.5 0 1 1 8.5 4.2"/></svg><span>Budget</span></a>
+    <a href="#transactions" data-tab="transactions"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6.5h12M8 12h12M8 17.5h12"/><circle cx="4.2" cy="6.5" r=".9"/><circle cx="4.2" cy="12" r=".9"/><circle cx="4.2" cy="17.5" r=".9"/></svg><span>Transactions</span></a>
+  </nav>
+  <main id="app"></main>
+</div>
+
+<div id="tip" role="tooltip"></div>
+
+<dialog id="settings">
+  <form method="dialog" id="settingsForm">
+    <h2>Settings</h2>
+    <p class="hint">These two are stored on this device only.</p>
+    <label for="sPath">Workbook path in OneDrive</label>
+    <input id="sPath" autocomplete="off">
+    <label for="sClient">Microsoft app (client) ID</label>
+    <input id="sClient" autocomplete="off">
+    <h3 class="sec">Budget rules</h3>
+    <p class="hint">Monzo allowance, savings thresholds, the Halifax cap and the Gatehouse rate now live in your workbook, so every device agrees.</p>
+    <div class="row left"><button class="btn" type="button" id="sRules">Edit budget rules</button></div>
+    <h3 class="sec">Lock this device</h3>
+    <p class="hint" id="lockState"></p>
+    <div class="row left">
+      <button class="btn" type="button" id="lkOn">Turn on biometric lock</button>
+      <button class="btn" type="button" id="lkOff">Turn off lock</button>
+    </div>
+    <label for="lkPinNew">Backup PIN, 4 to 8 digits (optional)</label>
+    <div class="row left"><input id="lkPinNew" type="password" inputmode="numeric" maxlength="8" autocomplete="new-password" style="max-width:150px"><button class="btn" type="button" id="lkPinBtn">Save PIN</button></div>
+    <p class="hint">The lock hides the screen after a few minutes away. It sits on top of your Microsoft sign-in and does not replace it.</p>
+    <div class="row">
+      <button class="btn" value="cancel" type="button" id="sCancel">Cancel</button>
+      <button class="btn primary" value="save" type="submit">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="editor">
+  <form method="dialog" id="edForm" onsubmit="return false">
+    <h2 id="edTitle"></h2>
+    <div id="edBody"></div>
+    <div id="edPreview"></div>
+    <p id="edMsg" class="edmsg" role="status"></p>
+    <div class="row">
+      <button class="btn" type="button" id="edCancel">Cancel</button>
+      <button class="btn" type="button" id="edBack" hidden>Back</button>
+      <button class="btn primary" type="button" id="edGo">Review changes</button>
+    </div>
+  </form>
+</dialog>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<noscript><p style="padding:24px">This dashboard needs JavaScript.</p></noscript>
+
+<script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@2.38.3/lib/msal-browser.min.js"></script>
+<script src="js/config.js"></script>
+<script src="js/model.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/lock.js"></script>
+<script src="js/write.js"></script>
+<script src="js/edit.js"></script>
+<script src="js/demo.js"></script>
+<script src="js/auth.js"></script>
+<script src="js/workbook.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
